@@ -1,9 +1,9 @@
 const CACHE_NAME = 'player';
 const BUILD_ID_ASSET = 'player/build.js';
 const BUILD_ID_CACHE_KEY = new URL('player-build-id', self.registration.scope).href;
-const SKIP_UPDATE_CHECK_KEY = new URL('player-skip-update-check', self.registration.scope).href;
 const ASSETS = [
   '.',
+  './?dev',
   'favicon.ico',
   'icons/icon512.png',
   'index.html',
@@ -54,18 +54,6 @@ async function getCachedBuildId(cache) {
   return response ? response.text() : null;
 }
 
-async function shouldSkipUpdateCheck() {
-  const cache = await caches.open(CACHE_NAME);
-  const response = await cache.match(SKIP_UPDATE_CHECK_KEY);
-
-  if (!response) {
-    return false;
-  }
-
-  await cache.delete(SKIP_UPDATE_CHECK_KEY);
-  return true;
-}
-
 async function updateCache() {
   const cache = await caches.open(CACHE_NAME);
   const responses = await Promise.all(ASSETS.map(fetchFresh));
@@ -96,19 +84,8 @@ async function checkForUpdate() {
 
 async function applyUpdate() {
   if (!cacheUpdatePromise) {
-    cacheUpdatePromise = (async () => {
-      const buildId = await updateCache();
-
-      if (buildId) {
-        const cache = await caches.open(CACHE_NAME);
-
-        await cache.put(SKIP_UPDATE_CHECK_KEY, new Response('1'));
-      }
-
-      return buildId;
-    })()
-    .catch(() => null)
-    .finally(() => {
+    cacheUpdatePromise = updateCache()
+      .finally(() => {
         cacheUpdatePromise = null;
       });
   }
@@ -122,7 +99,13 @@ async function ensureCacheCurrent() {
 }
 
 self.addEventListener('install', e => {
-  e.waitUntil(updateCache());
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+
+    if (!await getCachedBuildId(cache)) {
+      await updateCache();
+    }
+  })());
   self.skipWaiting();
 });
 
@@ -142,28 +125,9 @@ self.addEventListener('fetch', e => {
 
   e.respondWith((async () => {
     const url = new URL(e.request.url);
-    const isNavigation = e.request.mode === 'navigate';
 
     if (url.origin !== self.location.origin) {
       return fetch(e.request);
-    }
-
-    if (isNavigation) {
-      if (!await shouldSkipUpdateCheck() && await checkForUpdate().catch(() => null)) {
-        return new Response(
-          `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#000;color:#e0e0e0;font-family:-apple-system,BlinkMacSystemFont;display:flex;align-items:center;justify-content:center;height:100vh"><script>
-            const channel = new MessageChannel();
-            channel.port1.onmessage = e => {
-              if (!e.data?.ok) return;
-              document.body.innerHTML = '<div style="text-align:center;padding:20px"><div id=updateMessage style="font-size:22px;font-weight:700;margin-bottom:20px"></div><button id=updateOk style="padding:0;font-size:20px;width:52px;height:52px;background:#333;color:#e0e0e0;border:none;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;line-height:1">OK</button></div>';
-              document.getElementById('updateMessage').textContent = 'New update: "' + e.data.buildId + '"!';
-              document.getElementById('updateOk').onclick = () => location.reload();
-            };
-            navigator.serviceWorker.controller.postMessage('APPLY_UPDATE', [channel.port2]);
-          </script>`,
-          { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
-        );
-      }
     }
 
     if (ASSET_URLS.has(url.href)) {
@@ -197,13 +161,13 @@ self.addEventListener('fetch', e => {
 });
 
 self.addEventListener('message', e => {
-  if (e.data !== 'UPDATE_CACHE' && e.data !== 'APPLY_UPDATE') {
+  if (e.data !== 'UPDATE_CACHE' && e.data !== 'CHECK_UPDATE') {
     return;
   }
 
   e.waitUntil((async () => {
     try {
-      const buildId = await applyUpdate();
+      const buildId = await (e.data === 'CHECK_UPDATE' ? ensureCacheCurrent() : applyUpdate());
       e.ports[0]?.postMessage({ ok: true, buildId });
     } catch (error) {
       e.ports[0]?.postMessage({ ok: false, error: error.message });

@@ -202,6 +202,10 @@ body[data-screen="4"] #screen4{z-index:2}body[data-screen="4"] #screen1{z-index:
 <textarea id=developerLog></textarea>
 </div>
 </div>
+<dialog id=updateDialog style="border:0;border-radius:0;background:#000;color:#e0e0e0;text-align:center;padding:20px">
+<div id=updateMessage style="font-size:22px;font-weight:700;margin-bottom:20px"></div>
+<button onclick="location.reload()">OK</button>
+</dialog>
 <script>
 (function() {
     if (window.navigator.standalone !== true && !new URLSearchParams(window.location.search).has('dev')) {
@@ -215,39 +219,42 @@ body[data-screen="4"] #screen4{z-index:2}body[data-screen="4"] #screen1{z-index:
     document.currentScript.parentNode.insertBefore(script, document.currentScript);
 })();
 
-async function refreshApp() {
+async function refreshApp(checkForUpdate = false) {
     try {
         const reg = await navigator.serviceWorker.getRegistration();
-        await reg?.update();
+        if (!checkForUpdate) await reg?.update();
         const worker = navigator.serviceWorker.controller || reg?.active;
 
         if (worker) {
-            await new Promise((resolve, reject) => {
+            const buildId = await new Promise((resolve, reject) => {
                 const channel = new MessageChannel();
 
                 channel.port1.onmessage = event => {
                     if (event.data?.ok) {
-                        if (event.data.buildId) {
-                            alert(`New update: "${event.data.buildId}"!`);
-                        }
-
-                        resolve();
+                        resolve(event.data.buildId);
                     } else {
                         reject(new Error(event.data?.error || 'Failed to update cache'));
                     }
                 };
 
-                worker.postMessage('UPDATE_CACHE', [channel.port2]);
+                worker.postMessage(checkForUpdate ? 'CHECK_UPDATE' : 'UPDATE_CACHE', [channel.port2]);
             });
+
+            if (buildId) {
+                document.getElementById('updateMessage').textContent = `New update: "${buildId}"!`;
+                document.getElementById('updateDialog').showModal();
+                return;
+            }
         }
     } catch (error) {
         console.error('Failed to update app cache:', error);
     }
 
-    window.location.reload();
+    if (!checkForUpdate) window.location.reload();
 }
 
 window.addEventListener('load', () => {
+    void refreshApp(true);
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
         .catch(() => {});
 });

@@ -1,1 +1,1 @@
-export const playerBuildId = 'some animations deleted';
+export const playerBuildId = 'Background updates without blocking';
