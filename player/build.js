@@ -1,1 +1,1 @@
-export const playerBuildId = 'Background updates without blocking';
+export const playerBuildId = 'Simplify update notification';

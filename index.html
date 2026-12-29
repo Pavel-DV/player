@@ -202,10 +202,6 @@ body[data-screen="4"] #screen4{z-index:2}body[data-screen="4"] #screen1{z-index:
 <textarea id=developerLog></textarea>
 </div>
 </div>
-<dialog id=updateDialog style="border:0;border-radius:0;background:#000;color:#e0e0e0;text-align:center;padding:20px">
-<div id=updateMessage style="font-size:22px;font-weight:700;margin-bottom:20px"></div>
-<button onclick="location.reload()">OK</button>
-</dialog>
 <script>
 (function() {
     if (window.navigator.standalone !== true && !new URLSearchParams(window.location.search).has('dev')) {
@@ -241,8 +237,8 @@ async function refreshApp(checkForUpdate = false) {
             });
 
             if (buildId) {
-                document.getElementById('updateMessage').textContent = `New update: "${buildId}"!`;
-                document.getElementById('updateDialog').showModal();
+                alert(`New update: "${buildId}"!`);
+                window.location.reload();
                 return;
             }
         }
